@@ -28,3 +28,13 @@ app.use("/api/analytics", analyticsRoutes);
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`✅ Server running on port ${PORT}`));
+// Alias for metrics
+app.get('/api/metrics', (req, res) => {
+  res.redirect('/api/summary');
+});
+
+// Alias for posts
+app.get('/api/posts', (req, res) => {
+  res.redirect('/api/top-posts');
+});
+
