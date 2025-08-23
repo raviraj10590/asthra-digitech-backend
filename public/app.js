@@ -1,42 +1,71 @@
-async function fetchJSON(url) {
-  const res = await fetch(url);
-  return res.json();
-}
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const mongoSanitize = require('express-mongo-sanitize');
+const xss = require('xss-clean');
+const hpp = require('hpp');
+const path = require('path');
+require('dotenv').config();
 
-async function init() {
-  const sum = await fetchJSON('/api/summary');
-  document.getElementById('kpi-reach').innerText = sum.reach.toLocaleString();
-  document.getElementById('kpi-engagement').innerText = sum.engagement.toLocaleString();
-  document.getElementById('kpi-campaigns').innerText = sum.campaigns;
-  document.getElementById('kpi-leads').innerText = sum.leads;
+// Route files
+const auth = require('./routes/auth');
+const dashboard = require('./routes/dashboard');
+const invoices = require('./routes/invoices');
 
-  const trend = await fetchJSON('/api/engagement-trend');
-  const labels = trend.map(r=>r.date);
-  const data = trend.map(r=>r.engagement);
-  const ctx = document.getElementById('chartTrend').getContext('2d');
-  new Chart(ctx, { type:'line', data:{ labels, datasets:[{ label:'Engagement', data, fill:true, tension:0.3 }] }, options:{ responsive:true }});
+const app = express();
 
-  const top = await fetchJSON('/api/top-posts');
-  const tbody = document.querySelector('#topPostsTable tbody');
-  top.forEach(r => {
-    const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${r.post_id || r.video_id || ''}</td><td>${r.platform || 'YouTube'}</td><td>${r.engagement || r.likes || 0}</td>`;
-    tbody.appendChild(tr);
+// Body parser middleware
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true }));
+
+// Sanitize data
+app.use(mongoSanitize());
+
+// Set security headers
+app.use(helmet());
+
+// Prevent XSS attacks
+app.use(xss());
+
+// Prevent parameter pollution
+app.use(hpp());
+
+// Enable CORS
+app.use(cors());
+
+// Rate limiting
+const limiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 100 // limit each IP to 100 requests per windowMs
+});
+app.use(limiter);
+
+// Set static folder
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// Mount routers
+app.use('/api/auth', auth);
+app.use('/api/dashboard', dashboard);
+app.use('/api/invoices', invoices);
+
+// Handle undefined routes
+app.all('*', (req, res, next) => {
+  res.status(404).json({
+    success: false,
+    message: `Can't find ${req.originalUrl} on this server!`
   });
+});
 
-  const comp = await fetchJSON('/api/competitors');
-  const compLabels = comp.map(c=>c.competitor);
-  const compData = comp.map(c=>c.reach);
-  const ctx2 = document.getElementById('chartCompetitor').getContext('2d');
-  new Chart(ctx2, { type:'bar', data:{ labels:compLabels, datasets:[{ label:'Reach', data:compData }] }, options:{ responsive:true }});
+// Global error handling middleware
+app.use((err, req, res, next) => {
+  err.statusCode = err.statusCode || 500;
+  err.status = err.status || 'error';
 
-  const events = await fetchJSON('/api/events');
-  const etbody = document.querySelector('#eventsTable tbody');
-  events.forEach(e=>{
-    const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${e.event_date}</td><td>${e.event_name}</td><td>${e.location}</td>`;
-    etbody.appendChild(tr);
+  res.status(err.statusCode).json({
+    success: false,
+    message: err.message
   });
-}
+});
 
-init();
+module.exports = app;
